@@ -15,6 +15,9 @@ dev = ["pytest>=8", "ruff>=0.14.11"]
 # The dedicated host workflow explicitly passes tests/ to include Gateway,
 # installed-distribution and SQLite integration tests as well.
 [tool.pytest.ini_options]
+# The shared CI checks out the pinned DeerFlow host next to this repository.
+# Gateway integration tests import app.gateway from that host source tree.
+pythonpath = ["../host/backend"]
 testpaths = [
   "tests/test_analysis.py",
   "tests/test_checkpoints.py",
