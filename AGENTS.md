@@ -14,8 +14,8 @@ reader contract; internal adaptation is centralized in `gateway.py`.
 - Browser tests live in `frontend/tests/e2e/trajectory-plugin.spec.ts`. Preserve
   actual download checks: JSON full text and Markdown ZIP image references.
 - New behavior belongs in both focused tests and the relevant CI path filters.
-  CI entry points are `.github/workflows/trajectory-plugin-tests.yml` and the
-  existing `.github/workflows/e2e-tests.yml`.
+- Run `bash tests/run_checks.sh /path/to/deer-flow` against the pinned host.
+  `.github/workflows/trajectory-plugin-tests.yml` runs the same checks alongside the shared compatibility workflow in `.github/workflows/ci.yml`.
 - Use temporary data only. Do not read real conversations or commit runtime
   config, local extension installations, browser reports or databases.
 

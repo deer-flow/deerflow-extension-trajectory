@@ -4,10 +4,10 @@
 
 从对话菜单打开轨迹页时，插件会自动识别当前对话。可以查看已保存的运行步骤、压缩前后对照以及模型和工具耗时，定位慢步骤、工具失败和重试线索，并导出 JSON 或 Markdown＋图片 ZIP。
 
-**首次安装**时，在 DeerFlow 的 `backend` 目录运行以下命令。已安装时将 `install` 换为 `upgrade`。
+**首次安装**时，在 DeerFlow 的 `backend` 目录运行以下命令，将路径替换为本插件仓库的本地路径。已安装时将 `install` 换为 `upgrade`。
 
 ```bash
-uv run --frozen --no-group extensions deerflow extensions install ../examples/deerflow-extension-trajectory --yes
+uv run --frozen --no-group extensions deerflow extensions install /path/to/deerflow-extension-trajectory --yes
 ```
 
 Docker 部署须在实际运行 Gateway 的环境中同步插件。
@@ -148,23 +148,17 @@ JSON 的 `history_complete` 仅表示当前对象的 checkpoint 父链是否读�
 
 ## 本地验证
 
-安装仓库依赖后，从仓库根目录运行以下命令。插件测试使用临时目录里安装的 wheel，包含入口点和静态资源检查。
+准备一份独立的 DeerFlow 测试宿主（提交 `3e6ccdc56`），使用 Python 3.12、uv、Node.js 24 和宿主指定的 pnpm。从插件仓库根目录运行以下命令，将 `host` 设为宿主仓库的绝对路径。
 
 ```bash
-(
-  set -e
-  trajectory_dir=examples/deerflow-extension-trajectory
-  trajectory_test_dir="$(mktemp -d)"
-  trap 'rm -rf -- "$trajectory_test_dir"' EXIT
-  uv build "$trajectory_dir" --wheel --out-dir "$trajectory_test_dir/wheel"
-  uv pip install --python backend/.venv/bin/python --no-deps \
-    --target "$trajectory_test_dir/installed" "$trajectory_test_dir"/wheel/*.whl
-  PYTHONPATH="$trajectory_test_dir/installed:$PWD/backend" TRAJECTORY_REQUIRE_WHEEL=1 \
-    backend/.venv/bin/python -m pytest "$trajectory_dir/tests" -q
-  node --test "$trajectory_dir/tests/test_turns.mjs"
-)
+host=/path/to/deer-flow
+uv sync --project "$host/backend" --locked --python 3.12 --no-group extensions
+pnpm --dir "$host/frontend" install --frozen-lockfile
+npm ci --prefix "$host/examples/deerflow-extension-office-preview" --ignore-scripts
+pnpm --dir "$host/frontend" exec playwright install chromium
+bash tests/run_checks.sh "$host"
 ```
 
-首次运行端到端测试时，在 `examples/deerflow-extension-office-preview/` 运行 `npm ci --ignore-scripts`，并在 `frontend/` 运行 `pnpm exec playwright install chromium`。随后在 `frontend/` 执行 `pnpm exec playwright test tests/e2e/trajectory-plugin.spec.ts --workers=1`。
+依赖就绪后，只需重复最后一行。脚本会检查代码格式、运行 Node 测试，并用临时安装的 wheel 运行 Python 和 Chromium 测试。浏览器测试复用宿主的 Playwright 配置，使用临时 Gateway、测试账号和 SQLite 数据。测试结束后自动清理临时文件。
 
-CI 在隔离环境中安装 wheel 并验证插件，也用 Chromium 和临时测试 Gateway 验证轨迹浏览和导出。 [安装包验证](../../.github/workflows/trajectory-plugin-tests.yml) · [浏览器验证](../../.github/workflows/e2e-tests.yml)
+[共享兼容性检查](.github/workflows/ci.yml) · [轨迹插件和浏览器测试](.github/workflows/trajectory-plugin-tests.yml)
