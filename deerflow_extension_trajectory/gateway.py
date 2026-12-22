@@ -13,7 +13,7 @@ from typing import Literal
 from deerflow_extension_api.auth import resolve_principal
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
-from .checkpoints import read_page
+from .checkpoints import ComparisonTooLarge, read_page
 from .exporting import (
     MAX_IMAGE_BYTES,
     ExportLimit,
@@ -415,7 +415,9 @@ def build_router(repository=None):
                         accessor = child_accessor(accessor)
                         config = child_selection(thread_id, child, checkpoint)
                         await validate_child(accessor, config, child)
-                    page = await read_page(accessor, config, limit=1, text_limit=None)
+                    page = await read_page(
+                        accessor, config, comparison_limit=MAX_COMPARISON_BYTES
+                    )
                     comparison = next(
                         (
                             row["comparison"]
@@ -430,14 +432,11 @@ def build_router(repository=None):
                             409,
                             "压缩前后快照已缺失或不再可用，无法生成完整对照。请刷新轨迹后重试。",
                         )
-                    if (
-                        len(json.dumps(comparison, ensure_ascii=False).encode("utf-8"))
-                        > MAX_COMPARISON_BYTES
-                    ):
-                        raise HTTPException(
-                            413,
-                            "本次压缩对照超过 8 MiB，请导出 JSON 或 Markdown 查看；页面不会展示截断的对照。",
-                        )
+        except ComparisonTooLarge as exc:
+            raise HTTPException(
+                413,
+                "本次压缩对照超过 8 MiB，请导出 JSON 或 Markdown 查看；页面不会展示截断的对照。",
+            ) from exc
         except TimeoutError as exc:
             raise HTTPException(503, "压缩对照读取超时，请稍后重试。") from exc
         except ValueError as exc:

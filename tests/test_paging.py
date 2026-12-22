@@ -186,6 +186,19 @@ def test_raw_full_state_fallback_keeps_compaction_node_evidence(same_summary):
         assert compact["comparison"]["before_summary"] == "summary"
         assert compact["comparison"]["after_summary"] == "summary"
         assert compact["comparison"]["removed_messages"][0]["id"] == "u"
+        # A possible rekey must not exempt a different, oversized old message.
+        oversized = [
+            dict(user, content="界" * 4096),
+            SimpleNamespace(model_dump=lambda: pytest.fail("read past the limit")),
+        ]
+        with (
+            patch.dict(states["a"].values, messages=oversized),
+            patch.dict(states["b"].values, messages=[dict(user, id="u__user")]),
+            pytest.raises(checkpoints.ComparisonTooLarge),
+        ):
+            asyncio.run(
+                read_page(RawAccessor(), states["b"].config, comparison_limit=8192)
+            )
         # The pending node alone does not prove execution.
         states["b"].checkpoint["versions_seen"] = {}
         page = asyncio.run(read_page(RawAccessor(), states["b"].config))
