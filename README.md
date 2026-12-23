@@ -4,15 +4,27 @@
 
 从对话菜单打开轨迹页时，插件会自动识别当前对话。可以查看已保存的运行步骤、压缩前后对照以及模型和工具耗时，定位慢步骤、工具失败和重试线索，并导出 JSON 或 Markdown＋图片 ZIP。
 
-**首次安装**时，在 DeerFlow 的 `backend` 目录运行以下命令，将路径替换为本插件仓库的本地路径。已安装时将 `install` 换为 `upgrade`。
+## 安装与升级
+
+推荐使用 DeerFlow 扩展管理器安装。它会复用宿主提供的 `deerflow-extension-api` 并启用插件。在 **DeerFlow 仓库根目录** 运行以下两条命令中的一条。
+
+**从 PyPI 安装**（`0.6.2` 发布后可用）
 
 ```bash
-uv run --frozen --no-group extensions deerflow extensions install /path/to/deerflow-extension-trajectory --yes
+make extension-install SOURCE="deerflow-extension-trajectory==0.6.2"
 ```
 
-Docker 部署须在实际运行 Gateway 的环境中同步插件。
+**从本地源码安装**（将 `SOURCE` 替换为插件仓库的绝对路径）
 
-安装并完成所需配置后，重启 Gateway，再从对话菜单选择“运行轨迹 → 查看本对话轨迹”。
+```bash
+make extension-install SOURCE="/path/to/deerflow-extension-trajectory"
+```
+
+升级时，将 `extension-install` 换为 `extension-upgrade`。从 PyPI 升级时，将版本号改为已发布的更高版本。从源码升级时，先更新本地源码，再使用原路径。
+
+安装或升级后，运行 `make extension-list` 确认 `trajectory` 已启用。Docker 部署须在实际运行 Gateway 的环境中同步插件。
+
+完成配置后，重启 Gateway，再从对话菜单选择“运行轨迹 → 查看本对话轨迹”。
 
 **持久化子执行标识和历史**时，在宿主 `config.yaml` 的对应配置段中使用文件型 SQLite，并开启 `subagent_runtime.checkpoint_enabled`。已有 SQLite 配置时沿用现有数据目录。
 
@@ -161,4 +173,4 @@ bash tests/run_checks.sh "$host"
 
 依赖就绪后，只需重复最后一行。脚本会检查代码格式、运行 Node 测试，并用临时安装的 wheel 运行 Python 和 Chromium 测试。浏览器测试复用宿主的 Playwright 配置，使用临时 Gateway、测试账号和 SQLite 数据。测试结束后自动清理临时文件。
 
-[共享兼容性检查](.github/workflows/ci.yml) · [轨迹插件和浏览器测试](.github/workflows/trajectory-plugin-tests.yml)
+[共享兼容性检查](https://github.com/deer-flow/deerflow-extension-trajectory/blob/main/.github/workflows/ci.yml) · [轨迹插件和浏览器测试](https://github.com/deer-flow/deerflow-extension-trajectory/blob/main/.github/workflows/trajectory-plugin-tests.yml)
