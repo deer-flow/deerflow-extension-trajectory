@@ -2,6 +2,7 @@
 name = "deerflow-extension-trajectory"
 version = "0.6.2"
 description = "DeerFlow trajectories, deterministic execution evidence and measured durations"
+readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
@@ -9,6 +10,10 @@ dependencies = [
   "deerflow-extension-api>=0.2.3,<0.3",
   "fastapi>=0.115.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/deer-flow/deerflow-extension-trajectory"
+Issues = "https://github.com/deer-flow/deerflow-extension-trajectory/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.14.11"]
