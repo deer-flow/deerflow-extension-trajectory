@@ -24,6 +24,50 @@ MAX_UPLOAD_BLOCK_CHARS = 256 * 1024
 MAX_UPLOAD_ENTRIES = 512
 
 
+class ComparisonTooLarge(Exception):
+    """The complete comparison would exceed the detail endpoint's byte limit."""
+
+
+class _ComparisonBudget:
+    """First reject oversized inputs, then measure the exact output as it is built."""
+
+    encoder = json.JSONEncoder(ensure_ascii=False)
+
+    def __init__(self, limit, retained=()):
+        self.remaining = limit
+        self.retained = {message["id"]: message for message in retained}
+
+    def spend(self, size):
+        self.remaining -= size
+        if self.remaining < 0:
+            raise ComparisonTooLarge
+
+    def reserve(self, value):
+        """Lower bound before joining blocks, dumping arguments or hashing."""
+        if isinstance(value, str):
+            if len(value) > self.remaining:
+                raise ComparisonTooLarge
+            # iterencode can still emit a whole string (e.g. inline image) at once.
+            for start in range(0, len(value), 16_384):
+                part = value[start : start + 16_384]
+                self.spend(len(self.encoder.encode(part).encode()) - 2)
+        elif isinstance(value, dict):
+            self.spend(len(value))
+            for key, item in value.items():
+                self.reserve(key)
+                self.reserve(item)
+        elif isinstance(value, (list, tuple)):
+            self.spend(len(value))
+            for item in value:
+                self.reserve(item)
+        elif isinstance(value, (int, float)):
+            self.spend(len(self.encoder.encode(value)))
+
+    def charge_json(self, value):
+        for chunk in self.encoder.iterencode(value):
+            self.spend(len(chunk.encode()))
+
+
 def uploaded_images(text, max_images=16):
     """Project upload references only; bytes remain behind the host's artifact ACL."""
     images = []
@@ -140,8 +184,11 @@ def _visible_content(content):
     return blocks
 
 
-def project(snapshot, text_limit=TEXT_LIMIT, *, include_content=False):
+def project(snapshot, text_limit=TEXT_LIMIT, *, include_content=False, budget=None):
     values = snapshot.values or {}
+    summary = values.get("summary_text") or ""
+    if budget:
+        budget.reserve(str(summary))
     messages = []
     for index, raw in enumerate(values.get("messages", ())):
         message = raw.model_dump() if hasattr(raw, "model_dump") else raw
@@ -157,10 +204,28 @@ def project(snapshot, text_limit=TEXT_LIMIT, *, include_content=False):
             or message.get("name") in HIDDEN_CONTROL_NAMES
         ):
             continue
+        if budget and message.get("id") in budget.retained:
+            # Detail only needs membership for this ID. Its old version can
+            # be much larger than the retained version and is never displayed.
+            messages.append(budget.retained[message["id"]])
+            continue
         model_error_fallback = (
             kind == "assistant" and extra.get("deerflow_error_fallback") is True
         )
         content = _visible_content(message.get("content", ""))
+        if budget:
+            budget.reserve(message.get("id"))
+            # Rekeyed users can have the same text with different block
+            # boundaries. Only count the text itself and visible images here.
+            if isinstance(content, list):
+                for block in content:
+                    budget.reserve(block["text"] if block["type"] == "text" else block)
+            else:
+                budget.reserve(content)
+            for call in message.get("tool_calls") or ():
+                budget.reserve(call.get("id"))
+                budget.reserve(call.get("name"))
+                budget.reserve(call.get("args"))
         text = (
             content
             if isinstance(content, str)
@@ -242,7 +307,9 @@ def project(snapshot, text_limit=TEXT_LIMIT, *, include_content=False):
                 **({"content": content} if include_content else {}),
             }
         )
-    summary = values.get("summary_text") or ""
+        if budget:
+            # Even empty messages contribute field names to the response.
+            budget.spend(sum(len(k) for k in messages[-1] if k != "fingerprint"))
     return {
         "messages": messages,
         "summary": fingerprint(summary),
@@ -266,7 +333,7 @@ def project(snapshot, text_limit=TEXT_LIMIT, *, include_content=False):
     }
 
 
-def transition(before, after, *, include_comparison=False):
+def transition(before, after, *, include_comparison=False, comparison_limit=None):
     previous = {message["id"]: message for message in before["messages"]}
     current = {message["id"]: message for message in after["messages"]}
     removed = previous.keys() - current.keys()
@@ -345,29 +412,39 @@ def transition(before, after, *, include_comparison=False):
             }
         )
         if compaction and include_comparison:
-
-            def displayed(message):
-                return {
-                    key: value for key, value in message.items() if key != "fingerprint"
-                }
-
-            rows[-1]["comparison"] = {
+            comparison = {
                 "source": "checkpoint_diff",
                 "before_checkpoint_id": before.get("checkpoint_id"),
                 "after_checkpoint_id": after.get("checkpoint_id"),
                 "before_summary": before.get("summary_text", ""),
                 "after_summary": after["summary_text"],
-                "removed_messages": [
-                    displayed(message)
-                    for message in before["messages"]
-                    if message["id"] in removed
-                ],
-                "retained_messages": [
-                    displayed(message) for message in after["messages"]
-                ],
+                "removed_messages": [],
+                "retained_messages": [],
                 "omitted_before_count": before.get("omitted_message_count", 0),
                 "omitted_after_count": after.get("omitted_message_count", 0),
             }
+            budget = (
+                _ComparisonBudget(comparison_limit)
+                if comparison_limit is not None
+                else None
+            )
+            if budget:
+                budget.charge_json(comparison)
+
+            def append(target, message):
+                item = {k: v for k, v in message.items() if k != "fingerprint"}
+                if budget:
+                    if target:
+                        budget.spend(len(budget.encoder.item_separator))
+                    budget.charge_json(item)
+                target.append(item)
+
+            for message in before["messages"]:
+                if message["id"] in removed:
+                    append(comparison["removed_messages"], message)
+            for message in after["messages"]:
+                append(comparison["retained_messages"], message)
+            rows[-1]["comparison"] = comparison
     for message in after["messages"]:
         if message["id"] in replaced:
             continue
@@ -404,8 +481,17 @@ async def read_checkpoint_tuple(accessor, selection):
     return await reader.aget_tuple(selection)
 
 
-async def read_page(accessor, config, limit=24, text_limit=TEXT_LIMIT):
-    """Follow one branch's parents. Retain only two materialized snapshots at a time."""
+async def read_page(
+    accessor, config, limit=24, text_limit=TEXT_LIMIT, *, comparison_limit=None
+):
+    """Follow a branch's parents, retaining at most two snapshots at a time.
+
+    A comparison limit selects one full-text pair for the detail endpoint.
+    In this mode only the comparison is used, not other message changes.
+    """
+    if comparison_limit is not None:
+        limit, text_limit = 1, None
+    full_text = text_limit is None
     blocks = []
     warnings = []
     seen = set()
@@ -439,12 +525,23 @@ async def read_page(accessor, config, limit=24, text_limit=TEXT_LIMIT):
             versions_seen=raw_checkpoint.get("versions_seen", {}),
         )
 
+    def projection(snapshot, retained=()):
+        # Guard each snapshot independently. Unidentified or rekeyed messages
+        # can appear in both. transition() measures the exact combined JSON.
+        budget = (
+            _ComparisonBudget(comparison_limit, retained)
+            if comparison_limit is not None
+            else None
+        )
+        return project(
+            snapshot, text_limit=text_limit, include_content=full_text, budget=budget
+        )
+
     current = await saved_state(config)
     if current is None:
         warnings.append("此位置没有可读取的 checkpoint；可能未持久化或已被清理。")
     row_count = 0
     current_projection = None
-    full_text = text_limit is None
     while current and (current.config or {}).get("configurable", {}).get(
         "checkpoint_id"
     ):
@@ -455,10 +552,6 @@ async def read_page(accessor, config, limit=24, text_limit=TEXT_LIMIT):
             current = None
             break
         seen.add(checkpoint_id)
-        if current_projection is None:
-            current_projection = project(
-                current, text_limit=text_limit, include_content=full_text
-            )
         parent_config = current.parent_config
         if parent_config:
             parent_values = parent_config.get("configurable", {})
@@ -478,13 +571,19 @@ async def read_page(accessor, config, limit=24, text_limit=TEXT_LIMIT):
                 parent = None
         else:
             parent = None
+        if comparison_limit is not None and parent is None:
+            current = None
+            break
+        if current_projection is None:
+            current_projection = projection(current)
         parent_projection = (
-            project(parent, text_limit=text_limit, include_content=full_text)
-            if parent
-            else EMPTY
+            projection(parent, current_projection["messages"]) if parent else EMPTY
         )
         rows = transition(
-            parent_projection, current_projection, include_comparison=full_text
+            parent_projection,
+            current_projection,
+            include_comparison=full_text,
+            comparison_limit=comparison_limit,
         )
         blocks.append((checkpoint_id, rows))
         row_count += len(rows)

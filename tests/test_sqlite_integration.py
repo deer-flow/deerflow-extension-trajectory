@@ -1,6 +1,7 @@
 """Real checkpoint/route integration; all databases and images are temporary."""
 
 import io
+import json
 import zipfile
 from functools import partial
 
@@ -237,7 +238,14 @@ def test_compaction_comparison_requires_valid_owned_evidence_within_limit(
             == 409
         )
         with monkeypatch.context() as limited:
-            limited.setattr(gateway, "MAX_COMPARISON_BYTES", 10)
+            detail = client.get(url, headers=ALICE, params={"cursor": cursor}).json()
+            size = len(json.dumps(detail, ensure_ascii=False).encode())
+            limited.setattr(gateway, "MAX_COMPARISON_BYTES", size)
+            assert (
+                client.get(url, headers=ALICE, params={"cursor": cursor}).json()
+                == detail
+            )
+            limited.setattr(gateway, "MAX_COMPARISON_BYTES", size - 1)
             assert (
                 client.get(url, headers=ALICE, params={"cursor": cursor}).status_code
                 == 413
