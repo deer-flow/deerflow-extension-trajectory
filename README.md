@@ -1,6 +1,6 @@
 # DeerFlow checkpoint 轨迹插件
 
-版本 `0.6.2`. 兼容 DeerFlow `v2.2.0` 和 `2.3.0-dev`（`3e6ccdc56`）.
+版本 `0.6.3`. 兼容 DeerFlow `v2.2.0` 和 `2.3.0-dev`（`3e6ccdc56`）.
 
 从对话菜单打开轨迹页时，插件会自动识别当前对话。可以查看已保存的运行步骤、压缩前后对照以及模型和工具耗时，定位慢步骤、工具失败和重试线索，并导出 JSON 或 Markdown＋图片 ZIP。
 
@@ -8,10 +8,10 @@
 
 推荐使用 DeerFlow 扩展管理器安装。它会复用宿主提供的 `deerflow-extension-api` 并启用插件。在 **DeerFlow 仓库根目录** 运行以下两条命令中的一条。
 
-**从 PyPI 安装**（`0.6.2` 发布后可用）
+**从 PyPI 安装**（`0.6.3` 发布后可用）
 
 ```bash
-make extension-install SOURCE="deerflow-extension-trajectory==0.6.2"
+make extension-install SOURCE="deerflow-extension-trajectory==0.6.3"
 ```
 
 **从本地源码安装**（将 `SOURCE` 替换为插件仓库的绝对路径）
