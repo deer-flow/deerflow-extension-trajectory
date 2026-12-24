@@ -15,10 +15,19 @@ concurrency:
 
 jobs:
   installed-package-and-browser:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: installed-package-and-browser
+            ref: 3e6ccdc5621552797dd2db3b1bda0cf1a6269396 # 2.3.0-dev
+          - check: installed-package-and-browser (v2.2.0)
+            ref: 58fc5bd5b8e6ea46538e9481ba06ca2a46e14e2a
     runs-on: ubuntu-latest
     timeout-minutes: 25
     container:
-      # Match the Chromium revision in the pinned host's frontend lockfile.
+      # Both pinned hosts use the same Playwright version.
       image: mcr.microsoft.com/playwright:v1.62.1-noble
       options: --ipc=host
     env:
@@ -33,7 +42,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: bytedance/deer-flow
-          ref: 3e6ccdc5621552797dd2db3b1bda0cf1a6269396
+          ref: ${{ matrix.ref }}
           path: host
           persist-credentials: false
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
@@ -42,6 +51,9 @@ jobs:
       - name: Install the host's Python dependencies
         working-directory: host/backend
         run: uv sync --locked --python 3.12 --no-group extensions
+      - name: Check the wheel against the host Extension API
+        working-directory: host
+        run: backend/.venv/bin/python scripts/check_extension.py ../extension
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
@@ -51,8 +63,9 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile
       - name: Install Office fixtures for Playwright test collection
+        if: hashFiles('host/examples/deerflow-extension-office-preview/package-lock.json') != ''
         working-directory: host/examples/deerflow-extension-office-preview
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Check the wheel, browser module and Chromium flows
+      - name: Test the installed package, browser module and Chromium flows
         working-directory: extension
         run: bash tests/run_checks.sh ../host

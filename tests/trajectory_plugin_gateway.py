@@ -391,10 +391,7 @@ async def seed_timing_history(app, paths):
 
 async def seed_tool_findings_history(app):
     """Save host-normalized outcomes for a failed read and its follow-ups."""
-    from deerflow.agents.middlewares.tool_result_meta import (
-        normalize_tool_message,
-        stamp_exception_meta,
-    )
+    from deerflow.agents.middlewares import tool_result_meta
 
     accessor, config = state_accessor(app, TOOL_FINDINGS_THREAD)
     workspace = "/mnt/user-data/workspace"
@@ -417,15 +414,18 @@ async def seed_tool_findings_history(app):
     }
 
     def missing_result(id):
-        return stamp_exception_meta(
+        error = FileNotFoundError(f"No such file or directory: {missing}")
+        detail = f"FileNotFoundError: {error}"
+        return tool_result_meta.stamp_exception_meta(
             ToolMessage(
                 id=id,
                 name="read_file",
                 tool_call_id="read",
                 status="error",
-                content=f"Error: FileNotFoundError: {missing}",
+                content=f"Error: {detail}",
             ),
-            FileNotFoundError(missing),
+            # v2.2.0 classifies error text. Newer hosts use the exception type.
+            error if hasattr(tool_result_meta, "classify_exception") else detail,
         )
 
     batches = [
@@ -446,7 +446,7 @@ async def seed_tool_findings_history(app):
         [missing_result("second-error")],
         [AIMessage(content="", tool_calls=[shell])],
         [
-            normalize_tool_message(
+            tool_result_meta.normalize_tool_message(
                 ToolMessage(
                     name="bash",
                     tool_call_id="shell",
@@ -456,7 +456,7 @@ async def seed_tool_findings_history(app):
         ],
         [AIMessage(content="", tool_calls=[search])],
         [
-            normalize_tool_message(
+            tool_result_meta.normalize_tool_message(
                 ToolMessage(
                     name="glob", tool_call_id="search", content="No files matched"
                 )

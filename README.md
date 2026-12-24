@@ -1,6 +1,6 @@
 # DeerFlow checkpoint 轨迹插件
 
-版本 `0.6.2`。在 DeerFlow `2.3.0-dev`（验证基线 `3e6ccdc56`）和 extension-api `0.2.13` 上验证。
+版本 `0.6.2`. 兼容 DeerFlow `v2.2.0` 和 `2.3.0-dev`（`3e6ccdc56`）.
 
 从对话菜单打开轨迹页时，插件会自动识别当前对话。可以查看已保存的运行步骤、压缩前后对照以及模型和工具耗时，定位慢步骤、工具失败和重试线索，并导出 JSON 或 Markdown＋图片 ZIP。
 
@@ -160,17 +160,28 @@ JSON 的 `history_complete` 仅表示当前对象的 checkpoint 父链是否读�
 
 ## 本地验证
 
-准备一份独立的 DeerFlow 测试宿主（提交 `3e6ccdc56`），使用 Python 3.12、uv、Node.js 24 和宿主指定的 pnpm。从插件仓库根目录运行以下命令，将 `host` 设为宿主仓库的绝对路径。
+CI 对两个固定版本的宿主运行相同的打包检查、Python、Node.js 和 Chromium 测试。
+
+| DeerFlow | 提交 | Extension API |
+| --- | --- | --- |
+| `v2.2.0` | `58fc5bd5b` | `0.2.9` |
+| `2.3.0-dev` | `3e6ccdc56` | `0.2.13` |
+
+使用 Python 3.12、uv、Node.js 24 和宿主指定的 pnpm。从插件仓库根目录运行以下命令，将 `host` 设为对应版本的独立测试宿主绝对路径。
 
 ```bash
 host=/path/to/deer-flow
 uv sync --project "$host/backend" --locked --python 3.12 --no-group extensions
 pnpm --dir "$host/frontend" install --frozen-lockfile
-npm ci --prefix "$host/examples/deerflow-extension-office-preview" --ignore-scripts
+office="$host/examples/deerflow-extension-office-preview"
+if [ -f "$office/package-lock.json" ]; then
+  npm ci --prefix "$office" --ignore-scripts
+fi
 pnpm --dir "$host/frontend" exec playwright install chromium
+"$host/backend/.venv/bin/python" "$host/scripts/check_extension.py" "$PWD"
 bash tests/run_checks.sh "$host"
 ```
 
-依赖就绪后，只需重复最后一行。脚本会检查代码格式、运行 Node 测试，并用临时安装的 wheel 运行 Python 和 Chromium 测试。浏览器测试复用宿主的 Playwright 配置，使用临时 Gateway、测试账号和 SQLite 数据。测试结束后自动清理临时文件。
+依赖就绪后，重复最后两行即可。第一行检查 wheel 的入口、API 版本范围和浏览器资源。第二行检查代码格式、运行 Node 测试，并用临时安装的 wheel 运行 Python 和 Chromium 测试。浏览器测试复用宿主的 Playwright 配置，使用临时 Gateway、测试账号和 SQLite 数据。测试结束后自动清理临时文件。
 
 [共享兼容性检查](https://github.com/deer-flow/deerflow-extension-trajectory/blob/main/.github/workflows/ci.yml) · [轨迹插件和浏览器测试](https://github.com/deer-flow/deerflow-extension-trajectory/blob/main/.github/workflows/trajectory-plugin-tests.yml)

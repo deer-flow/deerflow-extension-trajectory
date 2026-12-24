@@ -22,6 +22,8 @@ def test_error_and_retry_evidence_reopens_without_running_tools_again(tmp_path):
         assert response.status_code == 200
         saved = response.json()
         assert saved["rows"] == initial["rows"]
+        first = next(r for r in saved["rows"] if r["id"] == "first-error")
+        assert first["tool_meta"]["error_type"] == "not_found"
         failures = [
             r["analysis"]["tool_failure"]
             for r in saved["rows"]

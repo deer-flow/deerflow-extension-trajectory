@@ -49,8 +49,15 @@ def test_installed_entry_point_registers_routes_and_packaged_browser_assets():
     plugin = loaded.plugins[0][1]
     assert plugin.namespace == "community.trajectory"
     assert plugin.enabled
-    assert len(loaded.documentation) == 1
-    documentation = loaded.documentation[0][1]
+    root = plugin.frontend.root
+    if hasattr(loaded, "documentation"):
+        assert len(loaded.documentation) == 1
+        documentation = loaded.documentation[0][1]
+    else:
+        # DeerFlow v2.2.0 does not expose packaged documentation on the loader.
+        documentation = json.loads(
+            (root / "deerflow-extension.json").read_text(encoding="utf-8")
+        )
     assert documentation["id"] == plugin.namespace
     assert set(documentation["locales"]) == {"en-US", "zh-CN"}
     assert all(copy["usage"] for copy in documentation["locales"].values())
@@ -68,7 +75,6 @@ def test_installed_entry_point_registers_routes_and_packaged_browser_assets():
     assert not diagnostics
     assert not disabled.services and not disabled.middleware_contributors
     assert len(disabled.routers) == 1
-    root = plugin.frontend.root
     manifest = json.loads((root / "ui_manifest.json").read_text(encoding="utf-8"))
     assert manifest["entry"] == "static/dist/index.mjs"
     for name in manifest["files"]:
