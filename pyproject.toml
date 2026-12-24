@@ -1,6 +1,6 @@
 [project]
 name = "deerflow-extension-trajectory"
-version = "0.6.2"
+version = "0.6.3"
 description = "DeerFlow trajectories, deterministic execution evidence and measured durations"
 readme = "README.md"
 license = "MIT"
